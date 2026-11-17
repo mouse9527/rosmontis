@@ -305,14 +305,28 @@ async function getMessageHistory(bridge, p, context, isGroup) {
     : await bridge._resolvePeerForUser(p.user_id);
   const count = Math.max(1, Math.min(Number(p.count || 20), 100));
   let startMsgId = "0";
-  if (p.message_id && Number(p.message_id) > 0) {
-    const ref = resolveMessageEntry(bridge, p.message_id);
+  // NapCat-compatible: `message_seq` is accepted as the start message_id when `message_id` is absent
+  const startRef =
+    p.message_id && Number(p.message_id) > 0
+      ? p.message_id
+      : p.message_seq && Number(p.message_seq) > 0
+      ? p.message_seq
+      : null;
+  if (startRef !== null) {
+    const ref = resolveMessageEntry(bridge, startRef);
     const refMsgId = ref?.msgId || ref?.ntMsgId;
     if (refMsgId && /^\d+$/.test(String(refMsgId))) {
       startMsgId = String(refMsgId);
     }
   }
-  const queryOrder = startMsgId === "0";
+  // NapCat-compatible: with an explicit start, `reverseOrder` / `reverse_order` is passed through as NT queryOrder
+  const reverseOrder =
+    typeof p.reverseOrder === "boolean"
+      ? p.reverseOrder
+      : typeof p.reverse_order === "boolean"
+      ? p.reverse_order
+      : false;
+  const queryOrder = startMsgId === "0" ? true : reverseOrder;
   let res = await bridge.invokeNt(
     "nodeIKernelMsgService/getMsgsIncludeSelf",
     {
@@ -324,7 +338,7 @@ async function getMessageHistory(bridge, p, context, isGroup) {
     [peer, startMsgId, count, queryOrder]
   );
   let rawList = Array.isArray(res?.msgList) ? res.msgList : [];
-  if (rawList.length === 0 && queryOrder) {
+  if (rawList.length === 0 && startMsgId === "0") {
     res = await bridge.invokeNt(
       "nodeIKernelMsgService/getMsgsIncludeSelf",
       {

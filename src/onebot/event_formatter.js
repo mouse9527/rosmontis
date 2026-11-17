@@ -451,6 +451,10 @@ function formatNtMsgToOneBotEvent(ntMsg, ctx = {}) {
     message_type: isGroup ? "group" : "private",
     sub_type: isGroup ? "normal" : chatType === 100 ? "group" : "friend",
     message_id: shortId,
+    // NapCat-compatible: NT msgSeq as a string (consumers compare it against group sequence numbers)
+    ...(ntMsg.msgSeq !== undefined && ntMsg.msgSeq !== null && String(ntMsg.msgSeq) !== ""
+      ? { real_seq: String(ntMsg.msgSeq) }
+      : {}),
     user_id: senderUinNum,
     ...(isGroup
       ? { group_id: groupIdNum, anonymous: null }

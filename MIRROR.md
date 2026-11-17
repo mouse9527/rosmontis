@@ -25,6 +25,18 @@
 - 构建时必须带 `--build-arg REQUIRE_QQ_DEB_SHA256=1`，否则会去下载官方最新版而不做校验。
 - 集群节点是 amd64。在 arm64 机器上用旧版构建器（没有 buildx）时，`--platform` 不生效，要用 buildx 或者把 `FROM` 固定成 amd64 的 digest。
 
+## 本仓库在上游之上的改动
+
+| 改动 | 位置 | 说明 |
+|---|---|---|
+| 消息事件带 `real_seq` | `src/onebot/event_formatter.js` | 值是 NT msgSeq 的字符串，和 NapCat 一致；历史消息里的每条消息也带上了。没有 msgSeq 时不输出这个字段 |
+| 历史消息接受 `message_seq` 和 `reverseOrder` | `src/actions/message_actions.js` `getMessageHistory` | 没传 `message_id` 时，把 `message_seq` 当作起点 message_id；指定了起点时，`reverseOrder` / `reverse_order` 原样作为 NT queryOrder 传下去，不传就是 false（和上游原行为一样）；单次上限仍为 100 条 |
+| 非 root 启动不再退出 | `scripts/entrypoint.sh` | 无法创建 `/var/run/dbus` 时跳过 system D-Bus；写不了 `/etc/hosts` 时打一行 warning，提示改用 k8s `hostAliases` |
+| 测试 | `test/test_napcat_compat.js` | 已加进 `npm test` |
+| 镜像 CI | `.github/workflows/image.yml` | 任意分支 push 都会跑 `npm test`、构建 amd64 镜像、冒烟，然后推到 `ghcr.io/mouse9527/rosmontis`。tag 是 `sha-<短 sha>` 和 `up-73234e0-qq-3.2.35-54395-sha-<短 sha>`，不打 latest。冒烟不启动 QQ、不联网，只验证 QQ 版本、桥接是否装好，以及 entrypoint 用 root 和 uid 1000 启动时都能走到启动 QQ 那一步 |
+
+注意：Rosmontis 自己的 `get_msg` 兜底分支里，`message_seq` 表示 NT msgSeq；而历史消息接口收到的 `message_seq` 参数按 message_id 解析（qzone 插件就是这么传的）。两处含义不同，这是有意为之。
+
 ## 评估结论（2026-11-13）
 
 **有条件满足**：能接上 AstrBot 的 aiocqhttp 反向 WS，基础收发、群和好友查询、戳一戳、点赞、改头像、改资料、改签名、QQ 空间都有真实实现。和 NapCat 相比有以下缺口，正式替换前要处理：
