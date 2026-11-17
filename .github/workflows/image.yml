@@ -24,8 +24,8 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/mouse9527/rosmontis
-  UPSTREAM: 73234e0
-  QQ_VERSION: 3.2.35-54395
+  UPSTREAM: "73234e0" # 必须加引号：裸写会被 YAML 解析成科学计数法数字 73234
+  QQ_VERSION: "3.2.35-54395"
   QQ_DEB_URL: https://qqdl.gtimg.cn/qqfile/QQNTV2/9.9.37/release/816b3c79/QQ_3.2.35_261103_amd64_01.deb
   QQ_DEB_SHA256: 7de03862327abbd16da27130413698c9517782b27194afc593bc3abf9b55f9ac
 
