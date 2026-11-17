@@ -1,0 +1,111 @@
+# Rosmontis 镜像（M-84）
+# - 任意分支 push 都构建、冒烟、推送（只推不可变 tag），合并前就能拿到试跑镜像；不打 latest
+# - linux/amd64 → ghcr.io/mouse9527/rosmontis（随私有仓库，package 默认私有）
+# - QQ .deb 固定 URL + SHA256（REQUIRE_QQ_DEB_SHA256=1），版本见 MIRROR.md
+# - 冒烟不启动 QQ、不联网、不登录：QQ_BIN 换成 /bin/true，只验证 entrypoint 在 root 和 uid 1000 下都能走到 exec
+# - 第三方 action 全部 pin commit SHA
+name: image
+
+on:
+  push:
+    paths-ignore:
+      - "**.md"
+      - "LICENSE"
+      - "docs/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: ghcr.io/mouse9527/rosmontis
+  UPSTREAM: 73234e0
+  QQ_VERSION: 3.2.35-54395
+  QQ_DEB_URL: https://qqdl.gtimg.cn/qqfile/QQNTV2/9.9.37/release/816b3c79/QQ_3.2.35_261103_amd64_01.deb
+  QQ_DEB_SHA256: 7de03862327abbd16da27130413698c9517782b27194afc593bc3abf9b55f9ac
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: unit & protocol tests
+        run: npm test
+
+      - name: tags
+        id: meta
+        run: |
+          short="${GITHUB_SHA::7}"
+          echo "tags=${IMAGE}:sha-${short},${IMAGE}:up-${UPSTREAM}-qq-${QQ_VERSION}-sha-${short}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64
+          pull: true
+          load: true
+          tags: rosmontis:smoke
+          build-args: |
+            REQUIRE_QQ_DEB_SHA256=1
+            QQ_DEB_URL=${{ env.QQ_DEB_URL }}
+            QQ_DEB_SHA256=${{ env.QQ_DEB_SHA256 }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: smoke (no QQ start, no network)
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --entrypoint bash rosmontis:smoke -c '
+            set -e
+            test "$(dpkg-query -W -f="\${Version}" linuxqq)" = "'"${QQ_VERSION}"'"
+            grep -q "\"main\": \"./app_launcher/index.js\"" /opt/QQ/resources/app/package.json
+            test -f /opt/QQ/resources/app/app_launcher/bridge_main.js
+          '
+          for user in 0:0 1000:1000; do
+            echo "--- entrypoint as ${user}"
+            docker run --rm --network none --user "${user}" -e QQ_BIN=/bin/true rosmontis:smoke 2>&1 | tee "smoke-${user%%:*}.log"
+            grep -q "Starting official /bin/true under UID:GID 1000:1000" "smoke-${user%%:*}.log"
+          done
+
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: push
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: |
+            REQUIRE_QQ_DEB_SHA256=1
+            QQ_DEB_URL=${{ env.QQ_DEB_URL }}
+            QQ_DEB_SHA256=${{ env.QQ_DEB_SHA256 }}
+          cache-from: type=gha
+
+      - name: summary
+        run: |
+          {
+            echo "tags: ${{ steps.meta.outputs.tags }}"
+            echo "digest: ${{ steps.push.outputs.digest }}"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
