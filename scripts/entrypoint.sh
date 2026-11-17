@@ -81,14 +81,20 @@ ln -sf "${DATA_DIR}/config/machine-id" /etc/machine-id 2>/dev/null || true
 
 if [[ "${ROSMONTIS_BLOCK_HOT_UPDATE:-1}" == "1" ]]; then
   if ! grep -q 'qqpatch\.gtimg\.cn' /etc/hosts 2>/dev/null; then
-    printf '0.0.0.0 qqpatch.gtimg.cn\n' >> /etc/hosts 2>/dev/null || true
+    if ! { printf '0.0.0.0 qqpatch.gtimg.cn\n' >> /etc/hosts; } 2>/dev/null; then
+      echo "[rosmontis] WARNING: /etc/hosts is not writable; block qqpatch.gtimg.cn another way (e.g. Kubernetes hostAliases)." >&2
+    fi
   fi
 fi
 
 # Start D-Bus system daemon
-mkdir -p /var/run/dbus
-if [[ ! -e /var/run/dbus/system_bus_socket ]] && [[ ! -e /run/dbus/system_bus_socket ]]; then
-  dbus-daemon --system --fork 2>/dev/null || true
+# (non-root: /var/run/dbus is not creatable and a system bus cannot be started; continue without it)
+if mkdir -p /var/run/dbus 2>/dev/null; then
+  if [[ ! -e /var/run/dbus/system_bus_socket ]] && [[ ! -e /run/dbus/system_bus_socket ]]; then
+    dbus-daemon --system --fork 2>/dev/null || true
+  fi
+else
+  echo "[rosmontis] WARNING: cannot create /var/run/dbus as UID $(id -u); skipping system D-Bus." >&2
 fi
 
 # Prepare non-root target user & runtime directories BEFORE starting X11/VNC services
